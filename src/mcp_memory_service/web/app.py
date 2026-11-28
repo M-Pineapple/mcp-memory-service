@@ -396,6 +396,23 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    # Keyed paths, Origin allow-list and Host allow-list (request_guards.py).
+    # Added after CORS so they run before it: Host first, then Origin, then
+    # the keyed paths.
+    from starlette.middleware.trustedhost import TrustedHostMiddleware
+    from .request_guards import (
+        KeyedPathMiddleware, OriginGuardMiddleware, allowed_hosts_from_env, env_flag,
+    )
+    keyed_paths = [p.strip() for p in os.getenv("MCP_HTTP_KEYED_PATHS", "").split(",") if p.strip()]
+    if keyed_paths:
+        app.add_middleware(KeyedPathMiddleware, prefixes=keyed_paths,
+                           api_key=os.getenv("MCP_API_KEY") or None, root_path=HTTP_ROOT_PATH or "")
+    if env_flag("MCP_HTTP_ORIGIN_GUARD", True):
+        app.add_middleware(OriginGuardMiddleware, allowed_origins=CORS_ORIGINS)
+    allowed_hosts = allowed_hosts_from_env()
+    if "*" not in allowed_hosts:
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
+
     # Request body-size cap (disk/memory exhaustion + buffer-overflow guard).
     # Global cap for all routes, tighter cap for /oauth/*, document ingestion
     # exempt. Added last so it runs first (outermost) on the inbound path.
@@ -422,13 +439,16 @@ def create_app() -> FastAPI:
     logger.info("✓ Included backup router with %s routes", _sanitize_log_value(len(backup_router.routes)))
     app.include_router(quality_router, prefix="/api/quality", tags=["quality"])
     logger.info("✓ Included quality router with %s routes", _sanitize_log_value(len(quality_router.routes)))
-    try:
-        app.include_router(documents_router, prefix="/api/documents", tags=["documents"])
-        logger.info("✓ Included documents router with %s routes", _sanitize_log_value(len(documents_router.routes)))
-    except Exception as e:
-        logger.error("✗ Failed to include documents router: %s", _sanitize_log_value(e))
-        import traceback  # inline import: only reached on this router-import failure
-        logger.error(traceback.format_exc())
+    if not env_flag("MCP_DOCUMENTS_ENABLED", True):
+        logger.info("Documents router left out (MCP_DOCUMENTS_ENABLED=false)")
+    else:
+        try:
+            app.include_router(documents_router, prefix="/api/documents", tags=["documents"])
+            logger.info("✓ Included documents router with %s routes", _sanitize_log_value(len(documents_router.routes)))
+        except Exception as e:
+            logger.error("✗ Failed to include documents router: %s", _sanitize_log_value(e))
+            import traceback  # inline import: only reached on this router-import failure
+            logger.error(traceback.format_exc())
 
     # Include consolidation router
     app.include_router(consolidation_router, tags=["consolidation"])
