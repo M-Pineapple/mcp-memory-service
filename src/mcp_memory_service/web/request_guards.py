@@ -129,3 +129,35 @@ class KeyedPathMiddleware:
             await JSONResponse({"detail": "API key required"}, status_code=401)(scope, receive, send)
             return
         await self.app(scope, receive, send)
+
+
+def _extract_host(raw: str) -> str:
+    h = (raw or "").strip().lower()
+    if not h:
+        return ""
+    if h.startswith("["):
+        e = h.find("]")
+        r = h[e + 1:] if e != -1 else "x"
+        return h[:e + 1] if (not r or (r.startswith(":") and r[1:].isdigit())) else ""
+    if ":" in h:
+        n, pt = h.rsplit(":", 1)
+        return n if pt.isdigit() else ""
+    return h
+
+
+class HostGuardMiddleware:
+    def __init__(self, app: ASGIApp, allowed_hosts: Sequence[str]) -> None:
+        self.app = app
+        self.allowed = [x.strip().lower() for x in allowed_hosts if x and x.strip()]
+        self.allow_any = "*" in self.allowed
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if self.allow_any or scope["type"] not in ("http", "websocket"):
+            return await self.app(scope, receive, send)
+        h = _extract_host(Headers(scope=scope).get("host", ""))
+        if h and any(h == p or (p.startswith("*.") and h.endswith(p[1:]) and len(h) > len(p[1:])) for p in self.allowed):
+            return await self.app(scope, receive, send)
+        if scope["type"] == "websocket":
+            return await send({"type": "websocket.close", "code": 1008})
+        from starlette.responses import PlainTextResponse
+        await PlainTextResponse("Invalid host header", status_code=400)(scope, receive, send)

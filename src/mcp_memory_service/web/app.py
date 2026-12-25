@@ -399,9 +399,8 @@ def create_app() -> FastAPI:
     # Keyed paths, Origin allow-list and Host allow-list (request_guards.py).
     # Added after CORS so they run before it: Host first, then Origin, then
     # the keyed paths.
-    from starlette.middleware.trustedhost import TrustedHostMiddleware
     from .request_guards import (
-        KeyedPathMiddleware, OriginGuardMiddleware, allowed_hosts_from_env, env_flag,
+        HostGuardMiddleware, KeyedPathMiddleware, OriginGuardMiddleware, allowed_hosts_from_env, env_flag,
     )
     keyed_paths = [p.strip() for p in os.getenv("MCP_HTTP_KEYED_PATHS", "").split(",") if p.strip()]
     if keyed_paths:
@@ -411,7 +410,7 @@ def create_app() -> FastAPI:
         app.add_middleware(OriginGuardMiddleware, allowed_origins=CORS_ORIGINS)
     allowed_hosts = allowed_hosts_from_env()
     if "*" not in allowed_hosts:
-        app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
+        app.add_middleware(HostGuardMiddleware, allowed_hosts=allowed_hosts)
 
     # Request body-size cap (disk/memory exhaustion + buffer-overflow guard).
     # Global cap for all routes, tighter cap for /oauth/*, document ingestion
