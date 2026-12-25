@@ -20,7 +20,7 @@ except ImportError:
     pass
 
 from ...models.memory import Memory, MemoryQueryResult
-from ..read_policy import should_raise_read_error
+from ..read_policy import should_raise_read_error, should_record_access
 
 logger = logging.getLogger(__name__)
 
@@ -242,7 +242,8 @@ class RetrieveMixin:
                         created_at,
                     )
 
-                    memory.record_access(query)
+                    if should_record_access():
+                        memory.record_access(query)
                     results.append(MemoryQueryResult(
                         memory=memory,
                         relevance_score=relevance_score,
@@ -259,10 +260,11 @@ class RetrieveMixin:
                     logger.warning("Failed to parse memory result: %s", _sanitize_log_value(parse_error))
                     continue
 
-            try:
-                await self._persist_access_metadata_batch([r.memory for r in results])
-            except Exception as e:
-                logger.warning("Failed to persist access metadata: %s", _sanitize_log_value(e))
+            if should_record_access():
+                try:
+                    await self._persist_access_metadata_batch([r.memory for r in results])
+                except Exception as e:
+                    logger.warning("Failed to persist access metadata: %s", _sanitize_log_value(e))
 
             if min_confidence > 0.0:
                 before = len(results)

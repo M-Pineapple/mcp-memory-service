@@ -61,6 +61,7 @@ class SemanticSearchRequest(BaseModel):
     quality_weight: float = Field(default=0.3, ge=0.0, le=1.0, description="Weight for quality score in reranking (0.0-1.0)")
     store: str = Field(default="default", description="Target store partition (default: 'default'). Use 'all' for every store.")
     include_superseded: bool = Field(default=False, description="Include memories superseded by newer contradicting memories. Superseded results carry status/superseded_by/superseded_at fields.")
+    track_access: bool = Field(default=True, description="Record access_count, last_accessed_at and the query on returned memories. Set false for side-effect-free reads such as pre-task injection.")
     as_of: Optional[str] = Field(
         None,
         description="Point-in-time query (issue #1724): return what was known at this moment. ISO date/datetime, 'YYYY', or 'YYYY-MM' (period evaluated at its last second).",
@@ -239,13 +240,16 @@ async def semantic_search(
         fetch_limit = request.n_results * 3 if request.quality_boost else request.n_results
 
         # Perform semantic search using the storage layer
-        query_results = await storage.retrieve(
-            query=request.query,
-            n_results=fetch_limit,
-            store=resolve_store(request.store),
-            include_superseded=request.include_superseded,
-            as_of=as_of_ts,
-        )
+        from ...storage.read_policy import untracked_reads
+        from contextlib import nullcontext
+        with (nullcontext() if request.track_access else untracked_reads()):
+            query_results = await storage.retrieve(
+                query=request.query,
+                n_results=fetch_limit,
+                store=resolve_store(request.store),
+                include_superseded=request.include_superseded,
+                as_of=as_of_ts,
+            )
 
         # Filter by similarity threshold if specified
         if request.similarity_threshold is not None:

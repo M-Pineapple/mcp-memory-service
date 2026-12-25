@@ -39,6 +39,14 @@ os.environ.setdefault('MCP_MEMORY_ALLOW_HASH_EMBEDDINGS', '1')
 # before tokenizers was available, while a machine that already has the model cached
 # still exercises the real ONNX path. setdefault so a test can opt back in explicitly.
 os.environ.setdefault('MCP_MEMORY_ONNX_ALLOW_DOWNLOAD', '0')
+# The HTTP Host allow-list defaults to loopback names. Starlette's TestClient
+# sends Host: testserver and httpx tests use Host: test, so allow those too. setdefault so a test can
+# still pin its own list.
+os.environ.setdefault('MCP_HTTP_ALLOWED_HOSTS', '127.0.0.1,localhost,::1,testserver,test')
+# Some suites send an Origin that is not on MCP_CORS_ORIGINS to check CORS
+# headers. The Origin guard is tested on its own app instances in
+# tests/web/api/test_request_guards.py, so leave it off for the shared app.
+os.environ.setdefault('MCP_HTTP_ORIGIN_GUARD', 'false')
 
 # Scrub the settings that decide the embedding dimension (#234). Unlike the
 # setdefault calls above, these are removed rather than defaulted, and the
